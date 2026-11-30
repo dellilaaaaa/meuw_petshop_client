@@ -28,6 +28,7 @@ const getCurrentUser = () => {
   }
 };
 
+// Guard untuk halaman customer/publik: Admin otomatis dialihkan ke /admin
 const CustomerOnlyRoute = ({ children }) => {
   const user = getCurrentUser();
   if (user && user.role === "admin") {
@@ -36,6 +37,19 @@ const CustomerOnlyRoute = ({ children }) => {
   return children;
 };
 
+// Guard untuk halaman Pembayaran: wajib login sebagai customer
+const RequireAuthRoute = ({ children }) => {
+  const user = getCurrentUser();
+  if (!user) {
+    return <Navigate to="/riwayat" replace />;
+  }
+  if (user.role === "admin") {
+    return <Navigate to="/admin" replace />;
+  }
+  return children;
+};
+
+// Guard untuk halaman Admin
 const AdminOnlyRoute = ({ children }) => {
   const user = getCurrentUser();
   if (!user || user.role !== "admin") {
@@ -68,9 +82,20 @@ function App() {
     }
   }, [cartItems]);
 
-  const cartCount = cartItems.reduce((sum, item) => sum + item.jumlah, 0);
+  const currentUser = getCurrentUser();
+
+  const cartCount = currentUser
+    ? cartItems.reduce((sum, item) => sum + item.jumlah, 0)
+    : 0;
 
   const handleAddToCart = (barang) => {
+    const user = getCurrentUser();
+    if (!user) {
+      // Langsung arahkan ke halaman Akun (/riwayat) yang ada tombol Log In & Daftar
+      window.location.href = "/riwayat";
+      return;
+    }
+
     setCartItems((prevItems) => {
       const existing = prevItems.find((i) => i.id_barang === barang.id_barang);
       if (existing) {
@@ -156,13 +181,13 @@ function App() {
         <Route
           path="/pembayaran"
           element={
-            <CustomerOnlyRoute>
+            <RequireAuthRoute>
               <Pembayaran
                 cartItems={cartItems}
                 cartCount={cartCount}
                 setCartItems={setCartItems}
               />
-            </CustomerOnlyRoute>
+            </RequireAuthRoute>
           }
         />
         <Route
@@ -185,7 +210,11 @@ function App() {
           path="/riwayat"
           element={
             <CustomerOnlyRoute>
-              <RiwayatPesanan cartCount={cartCount} bookingList={bookingList} />
+              <RiwayatPesanan
+                cartCount={cartCount}
+                bookingList={bookingList}
+                setCartItems={setCartItems}
+              />
             </CustomerOnlyRoute>
           }
         />

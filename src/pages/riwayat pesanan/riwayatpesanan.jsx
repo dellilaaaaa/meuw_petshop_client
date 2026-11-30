@@ -536,7 +536,7 @@ const STORE_NAMES = {
   4: "MEUW Petshop - Jakarta Barat",
 };
 
-const RiwayatPesanan = ({ cartCount = 0, bookingList = [] }) => {
+const RiwayatPesanan = ({ cartCount = 0, bookingList = [], setCartItems }) => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("produk");
   const [statusFilter, setStatusFilter] = useState("Semua");
@@ -611,7 +611,6 @@ const RiwayatPesanan = ({ cartCount = 0, bookingList = [] }) => {
         setCatalogMap(map);
       }
 
-      // Filter booking-layanan agar HANYA menampilkan milik transaksi user ini
       if (dataBook.success) {
         const allBookings = dataBook.data || [];
         const allDetLayanan = dataDetLayanan.success
@@ -694,6 +693,12 @@ const RiwayatPesanan = ({ cartCount = 0, bookingList = [] }) => {
     sessionStorage.removeItem("user");
     localStorage.removeItem("selected_store");
     localStorage.removeItem("meuw_booking_list_v1");
+    localStorage.removeItem("meuw_cart_items_v1");
+    localStorage.removeItem("checkoutItems");
+    localStorage.removeItem("selectedCartItems");
+    if (typeof setCartItems === "function") {
+      setCartItems([]);
+    }
     setCurrentUser(null);
     alert("Kamu berhasil keluar dari akun. Sampai jumpa lagi! 🐾");
     navigate("/login");

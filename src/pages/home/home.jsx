@@ -6,9 +6,80 @@ import heroPetImg from "../../images/hero-pet.jpg";
 const API_BASE_URL = "https://meuw-petshop-server.vercel.app";
 const API_CATALOG_URL = `${API_BASE_URL}/api/catalog`;
 const API_LAYANAN_URL = `${API_BASE_URL}/api/layanan`;
+const API_TRANSAKSI_URL = `${API_BASE_URL}/api/transaksi`;
+const API_REVIEW_URL = `${API_BASE_URL}/api/review`;
 const CACHE_KEY = "meuw_catalog_cache_v2";
 const CACHE_LAYANAN_KEY = "meuw_layanan_cache_v1";
+const STORE_REVIEWS_KEY = "meuw_store_reviews_v1";
 const PASTEL_COLORS = ["#FDEAE8", "#FEF7DF", "#E3F6F6"];
+
+const formatTanggalIndo = (dateStr) => {
+  const dateObj = dateStr ? new Date(dateStr) : new Date();
+  if (isNaN(dateObj.getTime())) return dateStr || "";
+  return dateObj.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+};
+
+const getCurrentUser = () => {
+  try {
+    const raw = localStorage.getItem("user") || sessionStorage.getItem("user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const getUserId = (user) => {
+  if (!user) return "";
+  return String(
+    user.id_user || user._id || user.id || user.email || user.username || "",
+  );
+};
+
+const getUserName = (user) => {
+  if (!user) return "Pelanggan MEUW";
+  return (
+    user.nama_lengkap ||
+    user.nama ||
+    user.name ||
+    user.username ||
+    (user.email ? user.email.split("@")[0] : "Pelanggan MEUW")
+  );
+};
+
+const normalizeReviewItem = (item, idx = 0) => {
+  const userObj =
+    typeof item.id_user === "object" && item.id_user !== null
+      ? item.id_user
+      : null;
+
+  return {
+    id_review: String(item.id_review || item._id || `rev-${idx}`),
+    user_id: String(
+      userObj?._id || userObj?.id_user || item.user_id || item.id_user || "",
+    ),
+    nama_user:
+      item.nama_user ||
+      userObj?.nama_lengkap ||
+      userObj?.nama ||
+      userObj?.username ||
+      "Pelanggan MEUW",
+    rating: Number(item.rating || 5),
+    komentar: item.komentar || item.ulasan || "",
+    tanggal: item.tanggal
+      ? item.tanggal
+      : item.updatedAt || item.createdAt
+        ? formatTanggalIndo(item.updatedAt || item.createdAt)
+        : formatTanggalIndo(),
+    isEdited: Boolean(
+      item.isEdited ||
+      (item.updatedAt && item.createdAt && item.updatedAt !== item.createdAt),
+    ),
+  };
+};
 
 const homeStyles = `
   @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Quicksand:wght@500;600;700;800&display=swap');
@@ -270,17 +341,6 @@ const homeStyles = `
     overflow: hidden;
   }
 
-  .hero-big-logo {
-    width: 140px;
-    height: 140px;
-    object-fit: contain;
-    border-radius: 50%;
-    background-color: #FFF;
-    padding: 10px;
-    box-shadow: 0 8px 24px rgba(247, 173, 173, 0.3);
-    animation: floatCute 3.5s infinite ease-in-out;
-  }
-
   .highlights-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -395,14 +455,8 @@ const homeStyles = `
     box-shadow: 0 16px 36px rgba(247, 173, 173, 0.28);
   }
 
-  .skeleton-card {
-    animation: shimmerPulse 1.4s infinite ease-in-out;
-  }
-
-  .skeleton-box {
-    background-color: #FDEAE8;
-    border-radius: 16px;
-  }
+  .skeleton-card { animation: shimmerPulse 1.4s infinite ease-in-out; }
+  .skeleton-box { background-color: #FDEAE8; border-radius: 16px; }
 
   .preview-img-box {
     width: 100%;
@@ -506,9 +560,7 @@ const homeStyles = `
     transition: transform 0.35s ease;
   }
 
-  .service-split-card:hover .service-visual-img {
-    transform: scale(1.06);
-  }
+  .service-split-card:hover .service-visual-img { transform: scale(1.06); }
 
   .service-category-label {
     font-family: 'Baloo 2', cursive, sans-serif;
@@ -605,6 +657,248 @@ const homeStyles = `
     color: #FFF;
     transform: translateY(-4px) scale(1.04);
     box-shadow: 0 10px 24px rgba(247, 173, 173, 0.5);
+  }
+
+  /* --- STORE REVIEW SECTION --- */
+  .review-section {
+    margin-bottom: 5.5rem;
+  }
+
+  .review-summary-pill {
+    background: #FFF;
+    border: 2px solid #F7ADAD;
+    padding: 8px 18px;
+    border-radius: 25px;
+    font-weight: 800;
+    font-size: 0.92rem;
+    color: #4A3E3E;
+    box-shadow: 0 4px 12px rgba(247, 173, 173, 0.14);
+  }
+
+  .review-form-box {
+    background: #FFF;
+    border: 2px solid #F7ADAD;
+    border-radius: 34px 22px 34px 22px;
+    padding: 2rem 2.2rem;
+    margin-bottom: 2.2rem;
+    box-shadow: 0 10px 26px rgba(247, 173, 173, 0.14);
+  }
+
+  .review-notice-box {
+    background: #FFFDF8;
+    border: 2px dashed #F7ADAD;
+    border-radius: 28px;
+    padding: 1.5rem 2rem;
+    margin-bottom: 2.2rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .star-selector {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+  }
+
+  .star-btn {
+    background: none;
+    border: none;
+    font-size: 1.8rem;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+    line-height: 1;
+  }
+
+  .star-btn:hover {
+    transform: scale(1.2);
+  }
+
+  .review-textarea {
+    width: 100%;
+    min-height: 95px;
+    padding: 14px 18px;
+    border-radius: 22px;
+    border: 2px solid #F7ADAD;
+    background-color: #FFFDF6;
+    font-family: 'Quicksand', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #4A3E3E;
+    outline: none;
+    resize: vertical;
+    margin-bottom: 1rem;
+  }
+
+  .review-textarea:focus {
+    background-color: #FFF;
+    box-shadow: 0 0 0 4px rgba(247, 173, 173, 0.2);
+  }
+
+  .review-submit-btn {
+    background-color: #4A3E3E;
+    color: #FFFDF6;
+    border: 2px solid #F7ADAD;
+    padding: 11px 28px;
+    border-radius: 24px;
+    font-family: 'Quicksand', sans-serif;
+    font-weight: 800;
+    font-size: 0.92rem;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+
+  .review-submit-btn:hover:not(:disabled) {
+    background-color: #F7ADAD;
+    color: #FFF;
+    transform: translateY(-2px);
+  }
+
+  .review-submit-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .review-cancel-btn {
+    background-color: #FFF;
+    color: #665959;
+    border: 2px solid #F7ADAD;
+    padding: 11px 22px;
+    border-radius: 24px;
+    font-family: 'Quicksand', sans-serif;
+    font-weight: 800;
+    font-size: 0.92rem;
+    cursor: pointer;
+    margin-left: 0.6rem;
+  }
+
+  .reviews-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.6rem;
+  }
+
+  .empty-review-box {
+    background-color: #FFF;
+    border: 2px dashed #F7ADAD;
+    border-radius: 30px;
+    padding: 3rem 2rem;
+    text-align: center;
+    color: #665959;
+  }
+
+  .review-card {
+    background-color: #FFF;
+    border: 2px solid #F7ADAD;
+    border-radius: 30px 18px 30px 18px;
+    padding: 1.6rem 1.8rem;
+    box-shadow: 0 8px 22px rgba(247, 173, 173, 0.12);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.3s ease;
+  }
+
+  .review-card.own-review {
+    background-color: #FFFDF8;
+    border-width: 2.5px;
+  }
+
+  .review-card:hover {
+    transform: translateY(-5px);
+  }
+
+  .review-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.8rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .review-user-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .review-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #FDEAE8 0%, #F7ADAD 100%);
+    border: 2px solid #F7ADAD;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Baloo 2', cursive, sans-serif;
+    font-weight: 800;
+    font-size: 1.1rem;
+    color: #4A3E3E;
+    flex-shrink: 0;
+  }
+
+  .review-user-name {
+    font-family: 'Baloo 2', cursive, sans-serif;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #4A3E3E;
+    line-height: 1.2;
+  }
+
+  .review-date {
+    font-size: 0.78rem;
+    color: #887B7B;
+    font-weight: 700;
+  }
+
+  .review-stars {
+    color: #FFB800;
+    font-size: 1.05rem;
+    letter-spacing: 2px;
+  }
+
+  .review-comment {
+    font-size: 0.95rem;
+    color: #554A4A;
+    line-height: 1.6;
+    font-weight: 600;
+    margin-bottom: 1rem;
+  }
+
+  .review-card-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1.5px dashed #F7ADAD;
+  }
+
+  .btn-rev-edit {
+    background: #B1E5E6;
+    color: #225B5C;
+    border: 1.5px solid #91DCDE;
+    padding: 5px 14px;
+    border-radius: 16px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Quicksand', sans-serif;
+  }
+
+  .btn-rev-delete {
+    background: #FDEAE8;
+    color: #D9534F;
+    border: 1.5px solid #F7ADAD;
+    padding: 5px 14px;
+    border-radius: 16px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Quicksand', sans-serif;
   }
 
   .footer-rayo-box {
@@ -707,7 +1001,7 @@ const homeStyles = `
     .hero-home-split { grid-template-columns: 1fr; }
     .service-split-card { grid-template-columns: 1fr; gap: 1.8rem; padding: 1.8rem; }
     .service-split-card.reverse .service-visual-box { order: -1; }
-    .highlights-grid, .featured-grid { grid-template-columns: 1fr; }
+    .highlights-grid, .featured-grid, .reviews-grid { grid-template-columns: 1fr; }
     .footer-grid { grid-template-columns: 1fr 1fr; gap: 2rem; }
   }
 
@@ -830,6 +1124,354 @@ const Home = ({ cartCount = 0 }) => {
 
   const [featuredServices, setFeaturedServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(true);
+
+  // --- STATE REVIEW TOKO (DATABASE READY + LOCAL FALLBACK) ---
+  const currentUser = getCurrentUser();
+  const currentUserId = getUserId(currentUser);
+  const currentUserName = getUserName(currentUser);
+
+  const [hasTransaction, setHasTransaction] = useState(false);
+  const [checkingTx, setCheckingTx] = useState(false);
+
+  const [reviews, setReviews] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORE_REVIEWS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (r) => !String(r.id_review || "").startsWith("rev-seed-"),
+          );
+        }
+      }
+    } catch (e) {
+      console.error("Gagal membaca review toko:", e);
+    }
+    return [];
+  });
+
+  const [loadingReviews, setLoadingReviews] = useState(true);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [ratingInput, setRatingInput] = useState(5);
+  const [commentInput, setCommentInput] = useState("");
+  const [editingReviewId, setEditingReviewId] = useState(null);
+  const [reviewError, setReviewError] = useState("");
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORE_REVIEWS_KEY, JSON.stringify(reviews));
+    } catch (e) {
+      console.error("Gagal menyimpan review toko:", e);
+    }
+  }, [reviews]);
+
+  // Ambil daftar review dari database (/api/review)
+  useEffect(() => {
+    const fetchReviews = async () => {
+      try {
+        const res = await fetch(API_REVIEW_URL);
+        if (res.ok) {
+          const result = await res.json();
+          const list = Array.isArray(result.data)
+            ? result.data
+            : Array.isArray(result)
+              ? result
+              : [];
+          setReviews(list.map((item, idx) => normalizeReviewItem(item, idx)));
+        }
+      } catch (e) {
+        console.error("Gagal memuat ulasan dari database:", e);
+      } finally {
+        setLoadingReviews(false);
+      }
+    };
+
+    fetchReviews();
+  }, []);
+
+  // Cek apakah user yang login sudah punya minimal 1 transaksi
+  useEffect(() => {
+    if (!currentUser || !currentUserId) {
+      setHasTransaction(false);
+      return;
+    }
+
+    const checkUserTransactions = async () => {
+      setCheckingTx(true);
+      try {
+        const token =
+          localStorage.getItem("token") || sessionStorage.getItem("token");
+        const res = await fetch(API_TRANSAKSI_URL, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (res.ok) {
+          const result = await res.json();
+          const list = Array.isArray(result.data)
+            ? result.data
+            : Array.isArray(result)
+              ? result
+              : [];
+
+          const userTx = list.filter((tx) => {
+            const txUserId =
+              typeof tx.id_user === "object" && tx.id_user !== null
+                ? String(tx.id_user._id || tx.id_user.id_user || "")
+                : String(tx.id_user || tx.user_id || "");
+            const txUserEmail =
+              typeof tx.id_user === "object" && tx.id_user !== null
+                ? tx.id_user.email
+                : tx.email;
+            return (
+              (txUserId && txUserId === currentUserId) ||
+              (txUserEmail &&
+                currentUser.email &&
+                txUserEmail === currentUser.email)
+            );
+          });
+
+          if (userTx.length >= 1) {
+            setHasTransaction(true);
+            return;
+          }
+        }
+      } catch (e) {
+        console.error("Gagal mengecek transaksi user:", e);
+      } finally {
+        setCheckingTx(false);
+      }
+
+      // Fallback pengecekan localStorage
+      try {
+        const localOrders = JSON.parse(
+          localStorage.getItem("meuw_order_history_v1") || "[]",
+        );
+        if (Array.isArray(localOrders) && localOrders.length >= 1) {
+          setHasTransaction(true);
+        }
+      } catch {
+        // abaikan
+      }
+    };
+
+    checkUserTransactions();
+  }, [currentUserId]);
+
+  const userExistingReview = currentUserId
+    ? reviews.find((rev) => String(rev.user_id) === currentUserId)
+    : null;
+
+  const handleSaveReview = async (e) => {
+    e.preventDefault();
+    setReviewError("");
+
+    if (!currentUser) {
+      setReviewError("Silakan Log In terlebih dahulu untuk memberi ulasan.");
+      return;
+    }
+    if (!hasTransaction) {
+      setReviewError(
+        "Kamu harus melakukan minimal 1 transaksi sebelum dapat memberikan ulasan toko.",
+      );
+      return;
+    }
+    if (!commentInput.trim()) {
+      setReviewError("Komentar ulasan tidak boleh kosong ya!");
+      return;
+    }
+
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+
+    setSubmittingReview(true);
+
+    // MODE EDIT REVIEW
+    if (editingReviewId) {
+      try {
+        const res = await fetch(`${API_REVIEW_URL}/${editingReviewId}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            id_user: currentUserId,
+            nama_user: currentUserName,
+            rating: ratingInput,
+            komentar: commentInput.trim(),
+          }),
+        });
+
+        if (res.ok) {
+          const result = await res.json();
+          const updatedData = result.data || result;
+          setReviews((prev) =>
+            prev.map((rev) =>
+              rev.id_review === editingReviewId
+                ? {
+                    ...normalizeReviewItem(updatedData),
+                    id_review: editingReviewId,
+                    user_id: currentUserId,
+                    nama_user: currentUserName,
+                    rating: ratingInput,
+                    komentar: commentInput.trim(),
+                    tanggal: formatTanggalIndo(),
+                    isEdited: true,
+                  }
+                : rev,
+            ),
+          );
+        } else {
+          // Fallback local state jika API belum aktif
+          setReviews((prev) =>
+            prev.map((rev) =>
+              rev.id_review === editingReviewId
+                ? {
+                    ...rev,
+                    rating: ratingInput,
+                    komentar: commentInput.trim(),
+                    tanggal: formatTanggalIndo(),
+                    isEdited: true,
+                  }
+                : rev,
+            ),
+          );
+        }
+      } catch {
+        setReviews((prev) =>
+          prev.map((rev) =>
+            rev.id_review === editingReviewId
+              ? {
+                  ...rev,
+                  rating: ratingInput,
+                  komentar: commentInput.trim(),
+                  tanggal: formatTanggalIndo(),
+                  isEdited: true,
+                }
+              : rev,
+          ),
+        );
+      } finally {
+        setSubmittingReview(false);
+        setEditingReviewId(null);
+        setCommentInput("");
+        setRatingInput(5);
+      }
+      return;
+    }
+
+    // CEGAH REVIEW GANDA
+    if (userExistingReview) {
+      setSubmittingReview(false);
+      setReviewError(
+        "Kamu sudah pernah memberikan ulasan. Edit atau hapus ulasanmu sebelumnya jika ingin mengubahnya.",
+      );
+      return;
+    }
+
+    // MODE TAMBAH REVIEW BARU
+    try {
+      const res = await fetch(API_REVIEW_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          id_user: currentUserId,
+          nama_user: currentUserName,
+          rating: ratingInput,
+          komentar: commentInput.trim(),
+        }),
+      });
+
+      if (res.ok) {
+        const result = await res.json();
+        const created = result.data || result;
+        const normalized = {
+          ...normalizeReviewItem(created),
+          user_id: currentUserId,
+          nama_user: currentUserName,
+          rating: ratingInput,
+          komentar: commentInput.trim(),
+          tanggal: formatTanggalIndo(),
+          isEdited: false,
+        };
+        setReviews((prev) => [normalized, ...prev]);
+      } else {
+        // Fallback local state jika API belum aktif
+        setReviews((prev) => [
+          {
+            id_review: `rev-${Date.now()}`,
+            user_id: currentUserId,
+            nama_user: currentUserName,
+            rating: ratingInput,
+            komentar: commentInput.trim(),
+            tanggal: formatTanggalIndo(),
+            isEdited: false,
+          },
+          ...prev,
+        ]);
+      }
+    } catch {
+      setReviews((prev) => [
+        {
+          id_review: `rev-${Date.now()}`,
+          user_id: currentUserId,
+          nama_user: currentUserName,
+          rating: ratingInput,
+          komentar: commentInput.trim(),
+          tanggal: formatTanggalIndo(),
+          isEdited: false,
+        },
+        ...prev,
+      ]);
+    } finally {
+      setSubmittingReview(false);
+      setCommentInput("");
+      setRatingInput(5);
+    }
+  };
+
+  const handleStartEditReview = (rev) => {
+    setEditingReviewId(rev.id_review);
+    setRatingInput(rev.rating);
+    setCommentInput(rev.komentar);
+    setReviewError("");
+  };
+
+  const handleCancelEdit = () => {
+    setEditingReviewId(null);
+    setRatingInput(5);
+    setCommentInput("");
+    setReviewError("");
+  };
+
+  const handleDeleteReview = async (id_review) => {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+
+    try {
+      await fetch(`${API_REVIEW_URL}/${id_review}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    } catch (e) {
+      console.error("Gagal menghapus review di server:", e);
+    }
+
+    setReviews((prev) => prev.filter((rev) => rev.id_review !== id_review));
+    if (editingReviewId === id_review) {
+      handleCancelEdit();
+    }
+  };
+
+  const averageRating =
+    reviews.length > 0
+      ? (
+          reviews.reduce((sum, r) => sum + Number(r.rating || 5), 0) /
+          reviews.length
+        ).toFixed(1)
+      : "0.0";
 
   useEffect(() => {
     const cachedData = sessionStorage.getItem(CACHE_KEY);
@@ -1242,6 +1884,300 @@ const Home = ({ cartCount = 0 }) => {
             >
               Belum ada layanan tersedia saat ini.
             </p>
+          )}
+        </section>
+
+        {/* --- ULASAN TOKO MEUW PETSHOP --- */}
+        <section className="review-section">
+          <div className="section-header">
+            <h2 className="section-title">ULASAN PELANGGAN MEUW 🐾</h2>
+            {reviews.length > 0 && (
+              <div className="review-summary-pill">
+                ⭐ {averageRating} / 5.0 ({reviews.length} Ulasan)
+              </div>
+            )}
+          </div>
+
+          {/* LOGIKA AKSES FORM REVIEW */}
+          {!currentUser ? (
+            <div className="review-notice-box">
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Baloo 2', cursive, sans-serif",
+                    fontSize: "1.2rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  Ingin membagikan pengalaman belanjamu di MEUW? 🐱
+                </div>
+                <p
+                  style={{
+                    fontSize: "0.9rem",
+                    color: "#665959",
+                    fontWeight: 600,
+                  }}
+                >
+                  Masuk ke akunmu dan selesaikan minimal 1 transaksi untuk
+                  menulis ulasan toko!
+                </p>
+              </div>
+              <Link to="/riwayat" className="section-link">
+                Masuk / Daftar Akun
+              </Link>
+            </div>
+          ) : checkingTx ? (
+            <div className="review-notice-box">
+              <p style={{ fontWeight: 700, color: "#665959" }}>
+                Memeriksa riwayat transaksimu... 🐾
+              </p>
+            </div>
+          ) : !hasTransaction ? (
+            <div className="review-notice-box">
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Baloo 2', cursive, sans-serif",
+                    fontSize: "1.2rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  Halo, {currentUserName}! Yuk belanja dulu 🛍️
+                </div>
+                <p
+                  style={{
+                    fontSize: "0.9rem",
+                    color: "#665959",
+                    fontWeight: 600,
+                  }}
+                >
+                  Ulasan toko hanya dapat ditambahkan oleh pelanggan yang sudah
+                  melakukan minimal 1 transaksi di MEUW Petshop.
+                </p>
+              </div>
+              <Link to="/catalog" className="section-link">
+                Belanja Sekarang
+              </Link>
+            </div>
+          ) : userExistingReview && !editingReviewId ? (
+            <div className="review-notice-box">
+              <div>
+                <div
+                  style={{
+                    fontFamily: "'Baloo 2', cursive, sans-serif",
+                    fontSize: "1.18rem",
+                    fontWeight: 800,
+                  }}
+                >
+                  Terima kasih atas ulasanmu, {currentUserName}! 💖
+                </div>
+                <p
+                  style={{
+                    fontSize: "0.88rem",
+                    color: "#665959",
+                    fontWeight: 600,
+                  }}
+                >
+                  Setiap akun hanya dapat mengirimkan 1 ulasan. Kamu bisa
+                  mengubah atau menghapus ulasanmu pada kartu di bawah ini.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <form className="review-form-box" onSubmit={handleSaveReview}>
+              <div
+                style={{
+                  fontFamily: "'Baloo 2', cursive, sans-serif",
+                  fontSize: "1.35rem",
+                  fontWeight: 800,
+                  marginBottom: "0.6rem",
+                }}
+              >
+                {editingReviewId
+                  ? `Edit Ulasanmu (${currentUserName}) ✏️`
+                  : `Tulis Ulasan untuk MEUW Petshop (${currentUserName}) ✨`}
+              </div>
+
+              <div className="star-selector">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    className="star-btn"
+                    onClick={() => setRatingInput(star)}
+                    title={`${star} Bintang`}
+                  >
+                    {star <= ratingInput ? "⭐" : "☆"}
+                  </button>
+                ))}
+                <span
+                  style={{
+                    marginLeft: "0.5rem",
+                    fontWeight: 800,
+                    fontSize: "0.9rem",
+                    color: "#665959",
+                  }}
+                >
+                  ({ratingInput}/5 Bintang)
+                </span>
+              </div>
+
+              <textarea
+                className="review-textarea"
+                placeholder="Ceritakan pengalaman belanja atau grooming anabulmu di MEUW Petshop..."
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+              />
+
+              {reviewError && (
+                <p
+                  style={{
+                    color: "#D9534F",
+                    fontWeight: 700,
+                    fontSize: "0.86rem",
+                    marginBottom: "0.8rem",
+                  }}
+                >
+                  {reviewError}
+                </p>
+              )}
+
+              <div>
+                <button
+                  type="submit"
+                  className="review-submit-btn"
+                  disabled={submittingReview}
+                >
+                  {submittingReview
+                    ? "Menyimpan..."
+                    : editingReviewId
+                      ? "Simpan Perubahan"
+                      : "Kirim Ulasan"}
+                </button>
+                {editingReviewId && (
+                  <button
+                    type="button"
+                    className="review-cancel-btn"
+                    onClick={handleCancelEdit}
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
+          {/* DAFTAR KARTU ULASAN DARI DATABASE */}
+          {loadingReviews ? (
+            <div className="reviews-grid">
+              {[1, 2].map((n) => (
+                <div key={n} className="review-card skeleton-card">
+                  <div
+                    className="skeleton-box"
+                    style={{
+                      height: "42px",
+                      width: "55%",
+                      marginBottom: "0.9rem",
+                    }}
+                  ></div>
+                  <div
+                    className="skeleton-box"
+                    style={{ height: "60px", width: "100%" }}
+                  ></div>
+                </div>
+              ))}
+            </div>
+          ) : reviews.length === 0 ? (
+            <div className="empty-review-box">
+              <div style={{ fontSize: "2.6rem", marginBottom: "0.5rem" }}>
+                💬
+              </div>
+              <div
+                style={{
+                  fontFamily: "'Baloo 2', cursive, sans-serif",
+                  fontSize: "1.35rem",
+                  fontWeight: 800,
+                  color: "#4A3E3E",
+                }}
+              >
+                Belum ada ulasan toko saat ini
+              </div>
+              <p style={{ fontSize: "0.9rem", fontWeight: 600 }}>
+                Jadilah pelanggan pertama yang membagikan pengalamanmu di MEUW
+                Petshop!
+              </p>
+            </div>
+          ) : (
+            <div className="reviews-grid">
+              {reviews.map((rev) => {
+                const isOwner =
+                  currentUserId && String(rev.user_id) === currentUserId;
+                return (
+                  <div
+                    key={rev.id_review}
+                    className={`review-card ${isOwner ? "own-review" : ""}`}
+                  >
+                    <div>
+                      <div className="review-card-top">
+                        <div className="review-user-info">
+                          <div className="review-avatar">
+                            {rev.nama_user.charAt(0).toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="review-user-name">
+                              {rev.nama_user}{" "}
+                              {isOwner && (
+                                <span
+                                  style={{
+                                    fontSize: "0.72rem",
+                                    background: "#B1E5E6",
+                                    color: "#225B5C",
+                                    padding: "2px 9px",
+                                    borderRadius: "12px",
+                                    marginLeft: "4px",
+                                  }}
+                                >
+                                  Ulasanmu
+                                </span>
+                              )}
+                            </div>
+                            <div className="review-date">
+                              {rev.tanggal} {rev.isEdited ? "(Diedit)" : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="review-stars">
+                          {"★".repeat(rev.rating)}
+                          {"☆".repeat(5 - rev.rating)}
+                        </div>
+                      </div>
+
+                      <p className="review-comment">{rev.komentar}</p>
+                    </div>
+
+                    {isOwner && (
+                      <div className="review-card-actions">
+                        <button
+                          type="button"
+                          className="btn-rev-edit"
+                          onClick={() => handleStartEditReview(rev)}
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-rev-delete"
+                          onClick={() => handleDeleteReview(rev.id_review)}
+                        >
+                          🗑️ Hapus
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </section>
 

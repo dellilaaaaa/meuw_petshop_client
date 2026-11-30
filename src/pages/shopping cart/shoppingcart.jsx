@@ -215,6 +215,41 @@ const cartStyles = `
     font-weight: 600;
   }
 
+  /* --- GUEST BOX (BELUM LOGIN) --- */
+  .guest-box {
+    background-color: #FFF;
+    border: 2px dashed #F7ADAD;
+    border-radius: 36px;
+    padding: 4rem 2rem;
+    max-width: 600px;
+    margin: 0 auto 4.5rem auto;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(247, 173, 173, 0.14);
+  }
+
+  .guest-account-btn {
+    display: inline-block;
+    margin-top: 1.8rem;
+    background-color: #4A3E3E;
+    color: #FFFDF6;
+    border: 2px solid #F7ADAD;
+    padding: 12px 30px;
+    border-radius: 25px;
+    text-decoration: none;
+    font-weight: 800;
+    font-size: 0.94rem;
+    font-family: 'Quicksand', sans-serif;
+    box-shadow: 0 6px 18px rgba(74, 62, 62, 0.2);
+    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .guest-account-btn:hover {
+    background-color: #F7ADAD;
+    color: #FFF;
+    transform: translateY(-3px) scale(1.04);
+    box-shadow: 0 10px 24px rgba(247, 173, 173, 0.4);
+  }
+
   /* --- CART LAYOUT --- */
   .cart-layout {
     display: grid;
@@ -653,6 +688,16 @@ const cartStyles = `
 const ShoppingCart = ({ cartItems = [], setCartItems, cartCount = 0 }) => {
   const navigate = useNavigate();
 
+  const currentUser = (() => {
+    try {
+      const raw =
+        localStorage.getItem("user") || sessionStorage.getItem("user");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
   const [selectedIds, setSelectedIds] = useState(() => {
     try {
       const saved = localStorage.getItem(SELECTED_STORAGE_KEY);
@@ -834,13 +879,34 @@ const ShoppingCart = ({ cartItems = [], setCartItems, cartCount = 0 }) => {
         {/* --- HERO TITLE --- */}
         <section className="hero-section">
           <h1 className="hero-title">KERANJANG BELANJA 🛒</h1>
-          <p className="hero-subtitle">
-            Pilih barang yang ingin kamu bayar sekarang. Barang lainnya tetap
-            tersimpan aman di keranjang!
-          </p>
+          {currentUser && (
+            <p className="hero-subtitle">
+              Pilih barang yang ingin kamu bayar sekarang. Barang lainnya tetap
+              tersimpan aman di keranjang!
+            </p>
+          )}
         </section>
 
-        {cartItems.length > 0 ? (
+        {!currentUser ? (
+          <div className="guest-box">
+            <span className="empty-cart-icon">🐱</span>
+            <h2 className="empty-cart-title">Kamu belum masuk ke akun MEUW</h2>
+            <p
+              style={{
+                fontFamily: "Quicksand, sans-serif",
+                fontWeight: 600,
+                marginTop: "0.5rem",
+                lineHeight: 1.6,
+              }}
+            >
+              Silakan Log In atau Daftar akun terlebih dahulu untuk mulai
+              belanja dan mengisi keranjang anabulmu!
+            </p>
+            <Link to="/riwayat" className="guest-account-btn">
+              Masuk / Daftar Akun 🐾
+            </Link>
+          </div>
+        ) : cartItems.length > 0 ? (
           <div className="cart-layout">
             {/* --- KOLOM KIRI: DAFTAR BARANG --- */}
             <div>
