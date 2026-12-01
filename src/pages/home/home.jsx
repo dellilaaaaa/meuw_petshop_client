@@ -8,9 +8,9 @@ const API_CATALOG_URL = `${API_BASE_URL}/api/catalog`;
 const API_LAYANAN_URL = `${API_BASE_URL}/api/layanan`;
 const API_TRANSAKSI_URL = `${API_BASE_URL}/api/transaksi`;
 const API_REVIEW_URL = `${API_BASE_URL}/api/review`;
+const API_USERS_URL = `${API_BASE_URL}/api/users`;
 const CACHE_KEY = "meuw_catalog_cache_v2";
 const CACHE_LAYANAN_KEY = "meuw_layanan_cache_v1";
-const STORE_REVIEWS_KEY = "meuw_store_reviews_v1";
 const PASTEL_COLORS = ["#FDEAE8", "#FEF7DF", "#E3F6F6"];
 
 const formatTanggalIndo = (dateStr) => {
@@ -34,18 +34,16 @@ const getCurrentUser = () => {
 
 const getUserId = (user) => {
   if (!user) return "";
-  return String(
-    user.id_user || user._id || user.id || user.email || user.username || "",
-  );
+  return String(user.id_user || user._id || user.id || "").trim();
 };
 
 const getUserName = (user) => {
   if (!user) return "Pelanggan MEUW";
   return (
-    user.nama_lengkap ||
-    user.nama ||
-    user.name ||
     user.username ||
+    user.nama ||
+    user.nama_lengkap ||
+    user.name ||
     (user.email ? user.email.split("@")[0] : "Pelanggan MEUW")
   );
 };
@@ -56,24 +54,24 @@ const normalizeReviewItem = (item, idx = 0) => {
       ? item.id_user
       : null;
 
+  const rawDate =
+    item.tanggal || item.tanggal_review || item.updatedAt || item.createdAt;
+
   return {
     id_review: String(item.id_review || item._id || `rev-${idx}`),
     user_id: String(
-      userObj?._id || userObj?.id_user || item.user_id || item.id_user || "",
-    ),
+      userObj?.id_user || userObj?._id || item.user_id || item.id_user || "",
+    ).trim(),
     nama_user:
+      item.username ||
       item.nama_user ||
-      userObj?.nama_lengkap ||
-      userObj?.nama ||
       userObj?.username ||
+      userObj?.nama ||
+      userObj?.nama_lengkap ||
       "Pelanggan MEUW",
     rating: Number(item.rating || 5),
     komentar: item.komentar || item.ulasan || "",
-    tanggal: item.tanggal
-      ? item.tanggal
-      : item.updatedAt || item.createdAt
-        ? formatTanggalIndo(item.updatedAt || item.createdAt)
-        : formatTanggalIndo(),
+    tanggal: rawDate ? formatTanggalIndo(rawDate) : formatTanggalIndo(),
     isEdited: Boolean(
       item.isEdited ||
       (item.updatedAt && item.createdAt && item.updatedAt !== item.createdAt),
@@ -1125,31 +1123,16 @@ const Home = ({ cartCount = 0 }) => {
   const [featuredServices, setFeaturedServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(true);
 
-  // --- STATE REVIEW TOKO (DATABASE READY + LOCAL FALLBACK) ---
   const currentUser = getCurrentUser();
-  const currentUserId = getUserId(currentUser);
+  const [resolvedUserId, setResolvedUserId] = useState(() =>
+    getUserId(currentUser),
+  );
   const currentUserName = getUserName(currentUser);
 
-  const [hasTransaction, setHasTransaction] = useState(false);
+  const [hasCompletedTransaction, setHasCompletedTransaction] = useState(false);
   const [checkingTx, setCheckingTx] = useState(false);
 
-  const [reviews, setReviews] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORE_REVIEWS_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (r) => !String(r.id_review || "").startsWith("rev-seed-"),
-          );
-        }
-      }
-    } catch (e) {
-      console.error("Gagal membaca review toko:", e);
-    }
-    return [];
-  });
-
+  const [reviews, setReviews] = useState([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [ratingInput, setRatingInput] = useState(5);
@@ -1157,53 +1140,81 @@ const Home = ({ cartCount = 0 }) => {
   const [editingReviewId, setEditingReviewId] = useState(null);
   const [reviewError, setReviewError] = useState("");
 
-  useEffect(() => {
+  // Ambil daftar review langsung dari database (/api/review)
+  const fetchReviews = async () => {
     try {
-      localStorage.setItem(STORE_REVIEWS_KEY, JSON.stringify(reviews));
-    } catch (e) {
-      console.error("Gagal menyimpan review toko:", e);
-    }
-  }, [reviews]);
-
-  // Ambil daftar review dari database (/api/review)
-  useEffect(() => {
-    const fetchReviews = async () => {
-      try {
-        const res = await fetch(API_REVIEW_URL);
-        if (res.ok) {
-          const result = await res.json();
-          const list = Array.isArray(result.data)
-            ? result.data
-            : Array.isArray(result)
-              ? result
-              : [];
-          setReviews(list.map((item, idx) => normalizeReviewItem(item, idx)));
-        }
-      } catch (e) {
-        console.error("Gagal memuat ulasan dari database:", e);
-      } finally {
-        setLoadingReviews(false);
+      const res = await fetch(API_REVIEW_URL);
+      if (res.ok) {
+        const result = await res.json();
+        const list = Array.isArray(result.data)
+          ? result.data
+          : Array.isArray(result)
+            ? result
+            : [];
+        setReviews(list.map((item, idx) => normalizeReviewItem(item, idx)));
       }
-    };
+    } catch (e) {
+      console.error("Gagal memuat ulasan dari database:", e);
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
 
+  useEffect(() => {
     fetchReviews();
   }, []);
 
-  // Cek apakah user yang login sudah punya minimal 1 transaksi
+  // Selalu sinkronkan id_user asli ("1", "5", "6", dst) dari /api/users berdasarkan email/username akun aktif
   useEffect(() => {
-    if (!currentUser || !currentUserId) {
-      setHasTransaction(false);
+    if (!currentUser) {
+      setResolvedUserId("");
+      setHasCompletedTransaction(false);
       return;
     }
 
-    const checkUserTransactions = async () => {
+    const resolveUserAndCheckTx = async () => {
       setCheckingTx(true);
       try {
+        let activeIdUser = "";
+
+        const userRes = await fetch(API_USERS_URL);
+        if (userRes.ok) {
+          const userJson = await userRes.json();
+          const userList = Array.isArray(userJson.data)
+            ? userJson.data
+            : Array.isArray(userJson)
+              ? userJson
+              : [];
+
+          const matchedUser = userList.find(
+            (u) =>
+              (currentUser.email &&
+                String(u.email).toLowerCase() ===
+                  String(currentUser.email).toLowerCase()) ||
+              (currentUser.username &&
+                String(u.username).toLowerCase() ===
+                  String(currentUser.username).toLowerCase()) ||
+              (currentUser._id && String(u._id) === String(currentUser._id)),
+          );
+
+          if (matchedUser && matchedUser.id_user) {
+            activeIdUser = String(matchedUser.id_user).trim();
+          }
+        }
+
+        if (!activeIdUser) {
+          activeIdUser = getUserId(currentUser);
+        }
+
+        setResolvedUserId(activeIdUser);
+
+        // Cek apakah user yang login punya minimal 1 transaksi berstatus "Selesai" di database
         const token =
           localStorage.getItem("token") || sessionStorage.getItem("token");
         const res = await fetch(API_TRANSAKSI_URL, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
+
         if (res.ok) {
           const result = await res.json();
           const list = Array.isArray(result.data)
@@ -1212,65 +1223,52 @@ const Home = ({ cartCount = 0 }) => {
               ? result
               : [];
 
-          const userTx = list.filter((tx) => {
+          const completedUserTx = list.filter((tx) => {
             const txUserId =
               typeof tx.id_user === "object" && tx.id_user !== null
-                ? String(tx.id_user._id || tx.id_user.id_user || "")
-                : String(tx.id_user || tx.user_id || "");
-            const txUserEmail =
-              typeof tx.id_user === "object" && tx.id_user !== null
-                ? tx.id_user.email
-                : tx.email;
-            return (
-              (txUserId && txUserId === currentUserId) ||
-              (txUserEmail &&
-                currentUser.email &&
-                txUserEmail === currentUser.email)
-            );
+                ? String(tx.id_user.id_user || tx.id_user._id || "").trim()
+                : String(tx.id_user || tx.user_id || "").trim();
+
+            const isMatchUser =
+              (activeIdUser && txUserId === activeIdUser) ||
+              (currentUser._id && txUserId === String(currentUser._id));
+
+            const isSelesai =
+              String(tx.status || "").trim().toLowerCase() === "selesai";
+
+            return isMatchUser && isSelesai;
           });
 
-          if (userTx.length >= 1) {
-            setHasTransaction(true);
-            return;
-          }
+          setHasCompletedTransaction(completedUserTx.length >= 1);
+        } else {
+          setHasCompletedTransaction(false);
         }
       } catch (e) {
         console.error("Gagal mengecek transaksi user:", e);
+        setHasCompletedTransaction(false);
       } finally {
         setCheckingTx(false);
       }
-
-      // Fallback pengecekan localStorage
-      try {
-        const localOrders = JSON.parse(
-          localStorage.getItem("meuw_order_history_v1") || "[]",
-        );
-        if (Array.isArray(localOrders) && localOrders.length >= 1) {
-          setHasTransaction(true);
-        }
-      } catch {
-        // abaikan
-      }
     };
 
-    checkUserTransactions();
-  }, [currentUserId]);
+    resolveUserAndCheckTx();
+  }, [currentUser?.email, currentUser?.username, currentUser?.id_user, currentUser?._id]);
 
-  const userExistingReview = currentUserId
-    ? reviews.find((rev) => String(rev.user_id) === currentUserId)
+  const userExistingReview = resolvedUserId
+    ? reviews.find((rev) => String(rev.user_id) === String(resolvedUserId))
     : null;
 
   const handleSaveReview = async (e) => {
     e.preventDefault();
     setReviewError("");
 
-    if (!currentUser) {
+    if (!currentUser || !resolvedUserId) {
       setReviewError("Silakan Log In terlebih dahulu untuk memberi ulasan.");
       return;
     }
-    if (!hasTransaction) {
+    if (!hasCompletedTransaction) {
       setReviewError(
-        "Kamu harus melakukan minimal 1 transaksi sebelum dapat memberikan ulasan toko.",
+        "Pesananmu belum berstatus Selesai. Selesaikan minimal 1 transaksi terlebih dahulu sebelum menulis ulasan.",
       );
       return;
     }
@@ -1294,67 +1292,27 @@ const Home = ({ cartCount = 0 }) => {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
-            id_user: currentUserId,
-            nama_user: currentUserName,
-            rating: ratingInput,
+            id_user: resolvedUserId,
+            rating: Number(ratingInput),
             komentar: commentInput.trim(),
           }),
         });
 
-        if (res.ok) {
-          const result = await res.json();
-          const updatedData = result.data || result;
-          setReviews((prev) =>
-            prev.map((rev) =>
-              rev.id_review === editingReviewId
-                ? {
-                    ...normalizeReviewItem(updatedData),
-                    id_review: editingReviewId,
-                    user_id: currentUserId,
-                    nama_user: currentUserName,
-                    rating: ratingInput,
-                    komentar: commentInput.trim(),
-                    tanggal: formatTanggalIndo(),
-                    isEdited: true,
-                  }
-                : rev,
-            ),
-          );
+        const errData = await res.json().catch(() => ({}));
+        if (res.ok && errData.success !== false) {
+          await fetchReviews();
+          setEditingReviewId(null);
+          setCommentInput("");
+          setRatingInput(5);
         } else {
-          // Fallback local state jika API belum aktif
-          setReviews((prev) =>
-            prev.map((rev) =>
-              rev.id_review === editingReviewId
-                ? {
-                    ...rev,
-                    rating: ratingInput,
-                    komentar: commentInput.trim(),
-                    tanggal: formatTanggalIndo(),
-                    isEdited: true,
-                  }
-                : rev,
-            ),
+          setReviewError(
+            errData.message || "Gagal memperbarui ulasan di database.",
           );
         }
       } catch {
-        setReviews((prev) =>
-          prev.map((rev) =>
-            rev.id_review === editingReviewId
-              ? {
-                  ...rev,
-                  rating: ratingInput,
-                  komentar: commentInput.trim(),
-                  tanggal: formatTanggalIndo(),
-                  isEdited: true,
-                }
-              : rev,
-          ),
-        );
+        setReviewError("Terjadi kesalahan koneksi saat memperbarui ulasan.");
       } finally {
         setSubmittingReview(false);
-        setEditingReviewId(null);
-        setCommentInput("");
-        setRatingInput(5);
       }
       return;
     }
@@ -1363,12 +1321,12 @@ const Home = ({ cartCount = 0 }) => {
     if (userExistingReview) {
       setSubmittingReview(false);
       setReviewError(
-        "Kamu sudah pernah memberikan ulasan. Edit atau hapus ulasanmu sebelumnya jika ingin mengubahnya.",
+        "Kamu sudah pernah memberikan ulasan. Ubah atau hapus ulasanmu sebelumnya jika ingin menggantinya.",
       );
       return;
     }
 
-    // MODE TAMBAH REVIEW BARU
+    // MODE TAMBAH REVIEW BARU KE DATABASE
     try {
       const res = await fetch(API_REVIEW_URL, {
         method: "POST",
@@ -1377,58 +1335,34 @@ const Home = ({ cartCount = 0 }) => {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
-          id_user: currentUserId,
-          nama_user: currentUserName,
-          rating: ratingInput,
+          id_user: resolvedUserId,
+          email: currentUser.email,
+          username: currentUser.username,
+          rating: Number(ratingInput),
           komentar: commentInput.trim(),
         }),
       });
 
-      if (res.ok) {
-        const result = await res.json();
-        const created = result.data || result;
-        const normalized = {
-          ...normalizeReviewItem(created),
-          user_id: currentUserId,
-          nama_user: currentUserName,
-          rating: ratingInput,
-          komentar: commentInput.trim(),
-          tanggal: formatTanggalIndo(),
-          isEdited: false,
-        };
-        setReviews((prev) => [normalized, ...prev]);
-      } else {
-        // Fallback local state jika API belum aktif
-        setReviews((prev) => [
-          {
-            id_review: `rev-${Date.now()}`,
-            user_id: currentUserId,
-            nama_user: currentUserName,
-            rating: ratingInput,
-            komentar: commentInput.trim(),
-            tanggal: formatTanggalIndo(),
-            isEdited: false,
-          },
-          ...prev,
-        ]);
+      const result = await res.json().catch(() => ({}));
+
+      if (!res.ok || result.success === false) {
+        setReviewError(
+          result.message ||
+            result.error ||
+            "Gagal menyimpan ulasan ke database. Pastikan pesananmu sudah berstatus Selesai.",
+        );
+        return;
       }
-    } catch {
-      setReviews((prev) => [
-        {
-          id_review: `rev-${Date.now()}`,
-          user_id: currentUserId,
-          nama_user: currentUserName,
-          rating: ratingInput,
-          komentar: commentInput.trim(),
-          tanggal: formatTanggalIndo(),
-          isEdited: false,
-        },
-        ...prev,
-      ]);
-    } finally {
-      setSubmittingReview(false);
+
+      // Refresh data langsung dari database agar sinkron
+      await fetchReviews();
       setCommentInput("");
       setRatingInput(5);
+    } catch (err) {
+      console.error("Error saat mengirim review:", err);
+      setReviewError("Gagal terhubung ke server. Coba beberapa saat lagi.");
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -1451,17 +1385,23 @@ const Home = ({ cartCount = 0 }) => {
       localStorage.getItem("token") || sessionStorage.getItem("token");
 
     try {
-      await fetch(`${API_REVIEW_URL}/${id_review}`, {
+      const res = await fetch(`${API_REVIEW_URL}/${id_review}`, {
         method: "DELETE",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+
+      if (res.ok) {
+        await fetchReviews();
+        if (editingReviewId === id_review) {
+          handleCancelEdit();
+        }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setReviewError(errData.message || "Gagal menghapus ulasan.");
+      }
     } catch (e) {
       console.error("Gagal menghapus review di server:", e);
-    }
-
-    setReviews((prev) => prev.filter((rev) => rev.id_review !== id_review));
-    if (editingReviewId === id_review) {
-      handleCancelEdit();
+      setReviewError("Gagal terhubung ke server saat menghapus ulasan.");
     }
   };
 
@@ -1929,10 +1869,10 @@ const Home = ({ cartCount = 0 }) => {
           ) : checkingTx ? (
             <div className="review-notice-box">
               <p style={{ fontWeight: 700, color: "#665959" }}>
-                Memeriksa riwayat transaksimu... 🐾
+                Memeriksa status pesananmu... 🐾
               </p>
             </div>
-          ) : !hasTransaction ? (
+          ) : !hasCompletedTransaction ? (
             <div className="review-notice-box">
               <div>
                 <div
@@ -1942,7 +1882,7 @@ const Home = ({ cartCount = 0 }) => {
                     fontWeight: 800,
                   }}
                 >
-                  Halo, {currentUserName}! Yuk belanja dulu 🛍️
+                  Halo, {currentUserName}! Pesananmu belum selesai 🛍️
                 </div>
                 <p
                   style={{
@@ -1951,12 +1891,12 @@ const Home = ({ cartCount = 0 }) => {
                     fontWeight: 600,
                   }}
                 >
-                  Ulasan toko hanya dapat ditambahkan oleh pelanggan yang sudah
-                  melakukan minimal 1 transaksi di MEUW Petshop.
+                  Ulasan toko hanya dapat ditulis setelah kamu memiliki minimal 1
+                  transaksi berstatus <strong>Selesai</strong> di MEUW Petshop.
                 </p>
               </div>
-              <Link to="/catalog" className="section-link">
-                Belanja Sekarang
+              <Link to="/riwayat" className="section-link">
+                Cek Status Pesanan
               </Link>
             </div>
           ) : userExistingReview && !editingReviewId ? (
@@ -2038,7 +1978,7 @@ const Home = ({ cartCount = 0 }) => {
                     marginBottom: "0.8rem",
                   }}
                 >
-                  {reviewError}
+                  ⚠️ {reviewError}
                 </p>
               )}
 
@@ -2049,7 +1989,7 @@ const Home = ({ cartCount = 0 }) => {
                   disabled={submittingReview}
                 >
                   {submittingReview
-                    ? "Menyimpan..."
+                    ? "Menyimpan ke Database..."
                     : editingReviewId
                       ? "Simpan Perubahan"
                       : "Kirim Ulasan"}
@@ -2111,7 +2051,8 @@ const Home = ({ cartCount = 0 }) => {
             <div className="reviews-grid">
               {reviews.map((rev) => {
                 const isOwner =
-                  currentUserId && String(rev.user_id) === currentUserId;
+                  resolvedUserId &&
+                  String(rev.user_id) === String(resolvedUserId);
                 return (
                   <div
                     key={rev.id_review}
