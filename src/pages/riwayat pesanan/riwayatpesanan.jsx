@@ -1,8 +1,78 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import logoImg from "../../images/logo.png";
 
 const API_BASE = "https://meuw-petshop-server.vercel.app/api";
+const USER_AVATARS_MAP_KEY = "meuw_user_avatars_v1";
+
+const compressImageToDataUrl = (file, maxSize = 240, quality = 0.8) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxSize) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          }
+        } else if (height > maxSize) {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+const saveAvatarToRegistry = (user, avatarUrl) => {
+  if (!user) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(USER_AVATARS_MAP_KEY) || "{}");
+    const keys = [user.id_user, user._id, user.id, user.email, user.username]
+      .filter(Boolean)
+      .map((k) => String(k).trim().toLowerCase());
+    keys.forEach((k) => {
+      if (avatarUrl) {
+        map[k] = avatarUrl;
+      } else {
+        delete map[k];
+      }
+    });
+    localStorage.setItem(USER_AVATARS_MAP_KEY, JSON.stringify(map));
+  } catch (e) {
+    console.error("Gagal menyimpan registry avatar:", e);
+  }
+};
+
+const getAvatarFromRegistry = (user) => {
+  if (!user) return "";
+  if (user.foto || user.avatar || user.foto_profil) {
+    return user.foto || user.avatar || user.foto_profil;
+  }
+  try {
+    const map = JSON.parse(localStorage.getItem(USER_AVATARS_MAP_KEY) || "{}");
+    const keys = [user.id_user, user._id, user.id, user.email, user.username]
+      .filter(Boolean)
+      .map((k) => String(k).trim().toLowerCase());
+    for (const k of keys) {
+      if (map[k]) return map[k];
+    }
+  } catch {
+    // abaikan
+  }
+  return "";
+};
 
 const riwayatStyles = `
   @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Quicksand:wght@500;600;700;800&display=swap');
@@ -253,9 +323,16 @@ const riwayatStyles = `
     margin-bottom: 1.8rem;
   }
 
+  .profile-avatar-wrapper {
+    position: relative;
+    width: 90px;
+    height: 90px;
+    flex-shrink: 0;
+  }
+
   .profile-avatar-circle {
-    width: 82px;
-    height: 82px;
+    width: 90px;
+    height: 90px;
     border-radius: 50%;
     background: linear-gradient(135deg, #FDEAE8 0%, #F7ADAD 100%);
     border: 3px solid #F7ADAD;
@@ -263,8 +340,53 @@ const riwayatStyles = `
     align-items: center;
     justify-content: center;
     font-size: 2.5rem;
-    flex-shrink: 0;
+    overflow: hidden;
     box-shadow: 0 6px 16px rgba(247, 173, 173, 0.3);
+  }
+
+  .profile-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .avatar-action-links {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn-change-photo {
+    background-color: #FFFDF6;
+    color: #4A3E3E;
+    border: 1.5px solid #F7ADAD;
+    padding: 4px 12px;
+    border-radius: 14px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Quicksand', sans-serif;
+    transition: all 0.2s ease;
+  }
+
+  .btn-change-photo:hover {
+    background-color: #F7ADAD;
+    color: #FFF;
+  }
+
+  .btn-remove-photo {
+    background-color: #FFF;
+    color: #D9534F;
+    border: 1.5px solid #FCA5A5;
+    padding: 4px 10px;
+    border-radius: 14px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Quicksand', sans-serif;
   }
 
   .profile-name {
@@ -524,6 +646,7 @@ const riwayatStyles = `
     .page-title { font-size: 2.2rem; }
     .footer-rayo-box { padding: 2.5rem 1.8rem; }
     .profile-header-box { flex-direction: column; text-align: center; }
+    .avatar-action-links { justify-content: center; }
     .profile-info-grid { grid-template-columns: 1fr; }
     .profile-info-item.full-width { grid-column: span 1; }
   }
@@ -538,9 +661,12 @@ const STORE_NAMES = {
 
 const RiwayatPesanan = ({ cartCount = 0, bookingList = [], setCartItems }) => {
   const navigate = useNavigate();
+  const fileInputRef = useRef(null);
   const [activeTab, setActiveTab] = useState("produk");
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [currentUser, setCurrentUser] = useState(null);
+  const [profilePhoto, setProfilePhoto] = useState("");
+  const [savingPhoto, setSavingPhoto] = useState(false);
 
   const [orders, setOrders] = useState([]);
   const [allDetails, setAllDetails] = useState([]);
@@ -560,12 +686,88 @@ const RiwayatPesanan = ({ cartCount = 0, bookingList = [], setCartItems }) => {
       localStorage.getItem("user") || sessionStorage.getItem("user");
     if (storedUser) {
       try {
-        setCurrentUser(JSON.parse(storedUser));
+        const parsed = JSON.parse(storedUser);
+        setCurrentUser(parsed);
+        const savedAvatar = getAvatarFromRegistry(parsed);
+        if (savedAvatar) {
+          setProfilePhoto(savedAvatar);
+        }
       } catch (e) {
         console.error("Gagal membaca data user:", e);
       }
     }
   }, []);
+
+  const persistUserPhoto = async (photoDataUrl) => {
+    if (!currentUser) return;
+    setSavingPhoto(true);
+    setProfilePhoto(photoDataUrl);
+
+    const updatedUser = {
+      ...currentUser,
+      foto: photoDataUrl,
+      avatar: photoDataUrl,
+    };
+    setCurrentUser(updatedUser);
+
+    if (localStorage.getItem("user")) {
+      localStorage.setItem("user", JSON.stringify(updatedUser));
+    }
+    if (sessionStorage.getItem("user")) {
+      sessionStorage.setItem("user", JSON.stringify(updatedUser));
+    }
+    saveAvatarToRegistry(updatedUser, photoDataUrl);
+
+    // Kirim ke backend jika endpoint update user tersedia
+    const targetId =
+      currentUser.id_user || currentUser._id || currentUser.id || "";
+    if (targetId) {
+      try {
+        const token =
+          localStorage.getItem("token") || sessionStorage.getItem("token");
+        await fetch(`${API_BASE}/users/${encodeURIComponent(targetId)}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            foto: photoDataUrl,
+            avatar: photoDataUrl,
+          }),
+        });
+      } catch {
+        // Fallback tetap aman tersimpan di storage browser
+      }
+    }
+
+    setSavingPhoto(false);
+  };
+
+  const handlePhotoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      alert("Harap pilih file gambar (JPG, PNG, atau WEBP) ya!");
+      return;
+    }
+
+    try {
+      const compressedDataUrl = await compressImageToDataUrl(file, 260, 0.82);
+      await persistUserPhoto(compressedDataUrl);
+    } catch (err) {
+      console.error("Gagal memproses foto profil:", err);
+      alert("Gagal memproses gambar. Coba pilih foto lain.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!window.confirm("Hapus foto profil saat ini?")) return;
+    await persistUserPhoto("");
+  };
 
   const fetchUserTransactions = useCallback(async () => {
     const userId = currentUser?.id_user || currentUser?._id || currentUser?.id;
@@ -1275,14 +1477,61 @@ const RiwayatPesanan = ({ cartCount = 0, bookingList = [], setCartItems }) => {
             {activeTab === "profil" && (
               <div className="profile-card-rayo">
                 <div className="profile-header-box">
-                  <div className="profile-avatar-circle">🐾</div>
+                  <div className="profile-avatar-wrapper">
+                    <div className="profile-avatar-circle">
+                      {profilePhoto ? (
+                        <img
+                          src={profilePhoto}
+                          alt={currentUser.nama || "Foto Profil"}
+                          className="profile-avatar-img"
+                          onError={() => setProfilePhoto("")}
+                        />
+                      ) : (
+                        "🐾"
+                      )}
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      onChange={handlePhotoFileChange}
+                    />
+                  </div>
+
                   <div>
                     <div className="profile-name">
-                      {currentUser.nama || "Pet Lovers"}
+                      {currentUser.nama || currentUser.username || "Pet Lovers"}
                     </div>
                     <span className="profile-badge-member">
                       Member MEUW Petshop 💖
                     </span>
+
+                    <div className="avatar-action-links">
+                      <button
+                        type="button"
+                        className="btn-change-photo"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={savingPhoto}
+                      >
+                        {savingPhoto
+                          ? "Menyimpan..."
+                          : profilePhoto
+                            ? "Ganti Foto Profil"
+                            : "Pasang Foto Profil"}
+                      </button>
+
+                      {profilePhoto && (
+                        <button
+                          type="button"
+                          className="btn-remove-photo"
+                          onClick={handleRemovePhoto}
+                        >
+                          Hapus Foto
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 

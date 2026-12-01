@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import logoImg from "../../images/logo.png";
 import heroPetImg from "../../images/hero-pet.jpg";
@@ -11,7 +11,26 @@ const API_REVIEW_URL = `${API_BASE_URL}/api/review`;
 const API_USERS_URL = `${API_BASE_URL}/api/users`;
 const CACHE_KEY = "meuw_catalog_cache_v2";
 const CACHE_LAYANAN_KEY = "meuw_layanan_cache_v1";
+const USER_AVATARS_MAP_KEY = "meuw_user_avatars_v1";
 const PASTEL_COLORS = ["#FDEAE8", "#FEF7DF", "#E3F6F6"];
+
+const resolveAvatarUrl = (raw) => {
+  if (!raw || typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("data:image") || /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${API_BASE_URL}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+};
+
+const getSavedAvatarRegistry = () => {
+  try {
+    return JSON.parse(localStorage.getItem(USER_AVATARS_MAP_KEY) || "{}");
+  } catch {
+    return {};
+  }
+};
 
 const formatTanggalIndo = (dateStr) => {
   const dateObj = dateStr ? new Date(dateStr) : new Date();
@@ -57,6 +76,14 @@ const normalizeReviewItem = (item, idx = 0) => {
   const rawDate =
     item.tanggal || item.tanggal_review || item.updatedAt || item.createdAt;
 
+  const rawAvatar =
+    item.foto_user ||
+    item.foto ||
+    item.avatar ||
+    userObj?.foto ||
+    userObj?.avatar ||
+    "";
+
   return {
     id_review: String(item.id_review || item._id || `rev-${idx}`),
     user_id: String(
@@ -69,6 +96,7 @@ const normalizeReviewItem = (item, idx = 0) => {
       userObj?.nama ||
       userObj?.nama_lengkap ||
       "Pelanggan MEUW",
+    avatar: resolveAvatarUrl(rawAvatar),
     rating: Number(item.rating || 5),
     komentar: item.komentar || item.ulasan || "",
     tanggal: rawDate ? formatTanggalIndo(rawDate) : formatTanggalIndo(),
@@ -400,6 +428,8 @@ const homeStyles = `
     justify-content: space-between;
     align-items: center;
     margin-bottom: 2rem;
+    gap: 1rem;
+    flex-wrap: wrap;
   }
 
   .section-title {
@@ -657,9 +687,16 @@ const homeStyles = `
     box-shadow: 0 10px 24px rgba(247, 173, 173, 0.5);
   }
 
-  /* --- STORE REVIEW SECTION --- */
+  /* --- STORE REVIEW SECTION (HORIZONTAL SCROLL + AUTO-PIN) --- */
   .review-section {
     margin-bottom: 5.5rem;
+  }
+
+  .review-header-right {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
   }
 
   .review-summary-pill {
@@ -673,12 +710,41 @@ const homeStyles = `
     box-shadow: 0 4px 12px rgba(247, 173, 173, 0.14);
   }
 
+  .review-scroll-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .scroll-arrow-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #FFF;
+    border: 2px solid #F7ADAD;
+    color: #4A3E3E;
+    font-weight: 800;
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(247, 173, 173, 0.15);
+    transition: all 0.25s ease;
+  }
+
+  .scroll-arrow-btn:hover {
+    background-color: #F7ADAD;
+    color: #FFF;
+    transform: scale(1.08);
+  }
+
   .review-form-box {
     background: #FFF;
     border: 2px solid #F7ADAD;
     border-radius: 34px 22px 34px 22px;
     padding: 2rem 2.2rem;
-    margin-bottom: 2.2rem;
+    margin-bottom: 2rem;
     box-shadow: 0 10px 26px rgba(247, 173, 173, 0.14);
   }
 
@@ -686,8 +752,8 @@ const homeStyles = `
     background: #FFFDF8;
     border: 2px dashed #F7ADAD;
     border-radius: 28px;
-    padding: 1.5rem 2rem;
-    margin-bottom: 2.2rem;
+    padding: 1.4rem 1.8rem;
+    margin-bottom: 2rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -773,10 +839,34 @@ const homeStyles = `
     margin-left: 0.6rem;
   }
 
-  .reviews-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.6rem;
+  .reviews-carousel {
+    display: flex;
+    flex-direction: row;
+    gap: 1.4rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.5rem 0.25rem 1.2rem 0.25rem;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .reviews-carousel::-webkit-scrollbar {
+    height: 8px;
+  }
+
+  .reviews-carousel::-webkit-scrollbar-track {
+    background: #FDEAE8;
+    border-radius: 10px;
+  }
+
+  .reviews-carousel::-webkit-scrollbar-thumb {
+    background: #F7ADAD;
+    border-radius: 10px;
+  }
+
+  .reviews-carousel::-webkit-scrollbar-thumb:hover {
+    background: #e89696;
   }
 
   .empty-review-box {
@@ -789,43 +879,66 @@ const homeStyles = `
   }
 
   .review-card {
+    flex: 0 0 365px;
+    max-width: 365px;
+    min-height: 195px;
+    scroll-snap-align: start;
     background-color: #FFF;
     border: 2px solid #F7ADAD;
-    border-radius: 30px 18px 30px 18px;
-    padding: 1.6rem 1.8rem;
+    border-radius: 28px 18px 28px 18px;
+    padding: 1.4rem 1.5rem;
     box-shadow: 0 8px 22px rgba(247, 173, 173, 0.12);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    transition: transform 0.3s ease;
+    text-align: left;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
   }
 
-  .review-card.own-review {
-    background-color: #FFFDF8;
-    border-width: 2.5px;
+  .review-card.pinned-own-review {
+    background: linear-gradient(145deg, #FFFDF8 0%, #FFF3F3 100%);
+    border: 2.5px solid #F7ADAD;
+    box-shadow: 0 10px 26px rgba(247, 173, 173, 0.25);
   }
 
   .review-card:hover {
-    transform: translateY(-5px);
+    transform: translateY(-4px);
+    box-shadow: 0 12px 26px rgba(247, 173, 173, 0.22);
+  }
+
+  .pinned-ribbon {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background-color: #B1E5E6;
+    color: #225B5C;
+    border: 1.5px solid #91DCDE;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 12px;
+    margin-bottom: 0.75rem;
+    width: fit-content;
   }
 
   .review-card-top {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 0.8rem;
-    margin-bottom: 0.8rem;
+    gap: 0.7rem;
+    margin-bottom: 0.75rem;
   }
 
   .review-user-info {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.7rem;
+    min-width: 0;
   }
 
   .review-avatar {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     background: linear-gradient(135deg, #FDEAE8 0%, #F7ADAD 100%);
     border: 2px solid #F7ADAD;
@@ -836,42 +949,60 @@ const homeStyles = `
     font-weight: 800;
     font-size: 1.1rem;
     color: #4A3E3E;
+    overflow: hidden;
     flex-shrink: 0;
+  }
+
+  .review-avatar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 
   .review-user-name {
     font-family: 'Baloo 2', cursive, sans-serif;
-    font-size: 1.15rem;
+    font-size: 1.1rem;
     font-weight: 800;
     color: #4A3E3E;
-    line-height: 1.2;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .review-date {
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     color: #887B7B;
     font-weight: 700;
+    margin-top: 2px;
   }
 
   .review-stars {
     color: #FFB800;
-    font-size: 1.05rem;
-    letter-spacing: 2px;
+    font-size: 0.95rem;
+    letter-spacing: 1.5px;
+    flex-shrink: 0;
   }
 
   .review-comment {
-    font-size: 0.95rem;
+    font-size: 0.92rem;
     color: #554A4A;
-    line-height: 1.6;
+    line-height: 1.55;
     font-weight: 600;
-    margin-bottom: 1rem;
+    background-color: rgba(255, 253, 246, 0.85);
+    border: 1.5px solid #FFEBEB;
+    border-radius: 16px;
+    padding: 0.75rem 0.95rem;
+    margin-bottom: 0.8rem;
+    word-break: break-word;
   }
 
   .review-card-actions {
     display: flex;
     justify-content: flex-end;
     gap: 0.5rem;
-    padding-top: 0.75rem;
+    padding-top: 0.65rem;
     border-top: 1.5px dashed #F7ADAD;
   }
 
@@ -881,7 +1012,7 @@ const homeStyles = `
     border: 1.5px solid #91DCDE;
     padding: 5px 14px;
     border-radius: 16px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 800;
     cursor: pointer;
     font-family: 'Quicksand', sans-serif;
@@ -893,7 +1024,7 @@ const homeStyles = `
     border: 1.5px solid #F7ADAD;
     padding: 5px 14px;
     border-radius: 16px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 800;
     cursor: pointer;
     font-family: 'Quicksand', sans-serif;
@@ -999,7 +1130,7 @@ const homeStyles = `
     .hero-home-split { grid-template-columns: 1fr; }
     .service-split-card { grid-template-columns: 1fr; gap: 1.8rem; padding: 1.8rem; }
     .service-split-card.reverse .service-visual-box { order: -1; }
-    .highlights-grid, .featured-grid, .reviews-grid { grid-template-columns: 1fr; }
+    .highlights-grid, .featured-grid { grid-template-columns: 1fr; }
     .footer-grid { grid-template-columns: 1fr 1fr; gap: 2rem; }
   }
 
@@ -1007,6 +1138,10 @@ const homeStyles = `
     .footer-grid { grid-template-columns: 1fr; }
     .footer-rayo-box { padding: 2.5rem 1.8rem; }
     .hero-title { font-size: 2.4rem; }
+    .review-card {
+      flex: 0 0 85%;
+      max-width: 85%;
+    }
   }
 `;
 
@@ -1117,6 +1252,9 @@ const formatLayananHome = (rawList) =>
   });
 
 const Home = ({ cartCount = 0 }) => {
+  const reviewCarouselRef = useRef(null);
+  const reviewFormRef = useRef(null);
+
   const [featuredProducts, setFeaturedProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
 
@@ -1129,6 +1267,11 @@ const Home = ({ cartCount = 0 }) => {
   );
   const currentUserName = getUserName(currentUser);
 
+  const [userAvatarMap, setUserAvatarMap] = useState(() =>
+    getSavedAvatarRegistry(),
+  );
+  const [failedAvatars, setFailedAvatars] = useState({});
+
   const [hasCompletedTransaction, setHasCompletedTransaction] = useState(false);
   const [checkingTx, setCheckingTx] = useState(false);
 
@@ -1140,7 +1283,6 @@ const Home = ({ cartCount = 0 }) => {
   const [editingReviewId, setEditingReviewId] = useState(null);
   const [reviewError, setReviewError] = useState("");
 
-  // Ambil daftar review langsung dari database (/api/review)
   const fetchReviews = async () => {
     try {
       const res = await fetch(API_REVIEW_URL);
@@ -1164,7 +1306,75 @@ const Home = ({ cartCount = 0 }) => {
     fetchReviews();
   }, []);
 
-  // Selalu sinkronkan id_user asli ("1", "5", "6", dst) dari /api/users berdasarkan email/username akun aktif
+  useEffect(() => {
+    const loadUserAvatars = async () => {
+      const mergedMap = { ...getSavedAvatarRegistry() };
+
+      if (currentUser) {
+        const activePhoto = resolveAvatarUrl(
+          currentUser.foto || currentUser.avatar || currentUser.foto_profil,
+        );
+        if (activePhoto) {
+          [
+            currentUser.id_user,
+            currentUser._id,
+            currentUser.id,
+            currentUser.email,
+            currentUser.username,
+          ]
+            .filter(Boolean)
+            .forEach((k) => {
+              mergedMap[String(k).trim().toLowerCase()] = activePhoto;
+            });
+        }
+      }
+
+      try {
+        const userRes = await fetch(API_USERS_URL);
+        if (userRes.ok) {
+          const userJson = await userRes.json();
+          const userList = Array.isArray(userJson.data)
+            ? userJson.data
+            : Array.isArray(userJson)
+              ? userJson
+              : [];
+
+          userList.forEach((u) => {
+            const dbPhoto = resolveAvatarUrl(
+              u.foto || u.avatar || u.foto_profil,
+            );
+            if (dbPhoto) {
+              [u.id_user, u._id, u.email, u.username]
+                .filter(Boolean)
+                .forEach((k) => {
+                  mergedMap[String(k).trim().toLowerCase()] = dbPhoto;
+                });
+            }
+          });
+        }
+      } catch {
+        // abaikan jika gagal
+      }
+
+      setUserAvatarMap(mergedMap);
+    };
+
+    loadUserAvatars();
+  }, [currentUser?.foto, currentUser?.avatar, currentUser?.id_user]);
+
+  const getReviewAvatarSrc = (rev) => {
+    if (failedAvatars[rev.id_review]) return "";
+    if (rev.avatar) return rev.avatar;
+    const byId = rev.user_id
+      ? userAvatarMap[String(rev.user_id).trim().toLowerCase()]
+      : "";
+    if (byId) return byId;
+    const byName = rev.nama_user
+      ? userAvatarMap[String(rev.nama_user).trim().toLowerCase()]
+      : "";
+    return byName || "";
+  };
+
   useEffect(() => {
     if (!currentUser) {
       setResolvedUserId("");
@@ -1208,7 +1418,6 @@ const Home = ({ cartCount = 0 }) => {
 
         setResolvedUserId(activeIdUser);
 
-        // Cek apakah user yang login punya minimal 1 transaksi berstatus "Selesai" di database
         const token =
           localStorage.getItem("token") || sessionStorage.getItem("token");
         const res = await fetch(API_TRANSAKSI_URL, {
@@ -1234,7 +1443,9 @@ const Home = ({ cartCount = 0 }) => {
               (currentUser._id && txUserId === String(currentUser._id));
 
             const isSelesai =
-              String(tx.status || "").trim().toLowerCase() === "selesai";
+              String(tx.status || "")
+                .trim()
+                .toLowerCase() === "selesai";
 
             return isMatchUser && isSelesai;
           });
@@ -1252,11 +1463,62 @@ const Home = ({ cartCount = 0 }) => {
     };
 
     resolveUserAndCheckTx();
-  }, [currentUser?.email, currentUser?.username, currentUser?.id_user, currentUser?._id]);
+  }, [
+    currentUser?.email,
+    currentUser?.username,
+    currentUser?.id_user,
+    currentUser?._id,
+  ]);
 
-  const userExistingReview = resolvedUserId
-    ? reviews.find((rev) => String(rev.user_id) === String(resolvedUserId))
-    : null;
+  // Cek apakah sebuah ulasan adalah milik user yang sedang login
+  const isReviewOwnedByCurrentUser = (rev) => {
+    if (!currentUser) return false;
+    if (resolvedUserId && String(rev.user_id) === String(resolvedUserId)) {
+      return true;
+    }
+    if (
+      currentUser._id &&
+      String(rev.user_id) === String(currentUser._id).trim()
+    ) {
+      return true;
+    }
+    if (
+      currentUser.username &&
+      rev.nama_user &&
+      String(rev.nama_user).trim().toLowerCase() ===
+        String(currentUser.username).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // Urutkan agar ulasan milik user yang sedang login selalu di-PIN paling depan (urutan 1)
+  const orderedReviews = [...reviews].sort((a, b) => {
+    const aOwned = isReviewOwnedByCurrentUser(a) ? 1 : 0;
+    const bOwned = isReviewOwnedByCurrentUser(b) ? 1 : 0;
+    return bOwned - aOwned;
+  });
+
+  const userExistingReview = orderedReviews.find((rev) =>
+    isReviewOwnedByCurrentUser(rev),
+  );
+
+  const activeUserPhoto = resolveAvatarUrl(
+    currentUser?.foto ||
+      currentUser?.avatar ||
+      userAvatarMap[String(resolvedUserId).toLowerCase()] ||
+      userAvatarMap[String(currentUser?.email || "").toLowerCase()],
+  );
+
+  const handleScrollReviews = (direction) => {
+    if (!reviewCarouselRef.current) return;
+    const scrollAmount = direction === "left" ? -390 : 390;
+    reviewCarouselRef.current.scrollBy({
+      left: scrollAmount,
+      behavior: "smooth",
+    });
+  };
 
   const handleSaveReview = async (e) => {
     e.preventDefault();
@@ -1282,7 +1544,6 @@ const Home = ({ cartCount = 0 }) => {
 
     setSubmittingReview(true);
 
-    // MODE EDIT REVIEW
     if (editingReviewId) {
       try {
         const res = await fetch(`${API_REVIEW_URL}/${editingReviewId}`, {
@@ -1293,6 +1554,7 @@ const Home = ({ cartCount = 0 }) => {
           },
           body: JSON.stringify({
             id_user: resolvedUserId,
+            foto_user: activeUserPhoto,
             rating: Number(ratingInput),
             komentar: commentInput.trim(),
           }),
@@ -1304,6 +1566,9 @@ const Home = ({ cartCount = 0 }) => {
           setEditingReviewId(null);
           setCommentInput("");
           setRatingInput(5);
+          if (reviewCarouselRef.current) {
+            reviewCarouselRef.current.scrollTo({ left: 0, behavior: "smooth" });
+          }
         } else {
           setReviewError(
             errData.message || "Gagal memperbarui ulasan di database.",
@@ -1317,7 +1582,6 @@ const Home = ({ cartCount = 0 }) => {
       return;
     }
 
-    // CEGAH REVIEW GANDA
     if (userExistingReview) {
       setSubmittingReview(false);
       setReviewError(
@@ -1326,7 +1590,6 @@ const Home = ({ cartCount = 0 }) => {
       return;
     }
 
-    // MODE TAMBAH REVIEW BARU KE DATABASE
     try {
       const res = await fetch(API_REVIEW_URL, {
         method: "POST",
@@ -1338,6 +1601,7 @@ const Home = ({ cartCount = 0 }) => {
           id_user: resolvedUserId,
           email: currentUser.email,
           username: currentUser.username,
+          foto_user: activeUserPhoto,
           rating: Number(ratingInput),
           komentar: commentInput.trim(),
         }),
@@ -1354,10 +1618,12 @@ const Home = ({ cartCount = 0 }) => {
         return;
       }
 
-      // Refresh data langsung dari database agar sinkron
       await fetchReviews();
       setCommentInput("");
       setRatingInput(5);
+      if (reviewCarouselRef.current) {
+        reviewCarouselRef.current.scrollTo({ left: 0, behavior: "smooth" });
+      }
     } catch (err) {
       console.error("Error saat mengirim review:", err);
       setReviewError("Gagal terhubung ke server. Coba beberapa saat lagi.");
@@ -1371,6 +1637,12 @@ const Home = ({ cartCount = 0 }) => {
     setRatingInput(rev.rating);
     setCommentInput(rev.komentar);
     setReviewError("");
+    setTimeout(() => {
+      reviewFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 60);
   };
 
   const handleCancelEdit = () => {
@@ -1381,6 +1653,7 @@ const Home = ({ cartCount = 0 }) => {
   };
 
   const handleDeleteReview = async (id_review) => {
+    if (!window.confirm("Hapus ulasanmu ini?")) return;
     const token =
       localStorage.getItem("token") || sessionStorage.getItem("token");
 
@@ -1710,7 +1983,7 @@ const Home = ({ cartCount = 0 }) => {
           )}
         </section>
 
-        {/* --- LAYANAN UNGGULAN SECTION (DARI DATABASE /api/layanan) --- */}
+        {/* --- LAYANAN UNGGULAN SECTION --- */}
         <section style={{ marginBottom: "5.5rem" }}>
           <div className="section-header">
             <h2 className="section-title">LAYANAN UNGGULAN</h2>
@@ -1831,11 +2104,33 @@ const Home = ({ cartCount = 0 }) => {
         <section className="review-section">
           <div className="section-header">
             <h2 className="section-title">ULASAN PELANGGAN MEUW 🐾</h2>
-            {reviews.length > 0 && (
-              <div className="review-summary-pill">
-                ⭐ {averageRating} / 5.0 ({reviews.length} Ulasan)
-              </div>
-            )}
+            <div className="review-header-right">
+              {reviews.length > 0 && (
+                <div className="review-summary-pill">
+                  ⭐ {averageRating} / 5.0 ({reviews.length} Ulasan)
+                </div>
+              )}
+              {orderedReviews.length > 2 && (
+                <div className="review-scroll-controls">
+                  <button
+                    type="button"
+                    className="scroll-arrow-btn"
+                    title="Geser ke Kiri"
+                    onClick={() => handleScrollReviews("left")}
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    className="scroll-arrow-btn"
+                    title="Geser ke Kanan"
+                    onClick={() => handleScrollReviews("right")}
+                  >
+                    ▶
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* LOGIKA AKSES FORM REVIEW */}
@@ -1891,8 +2186,9 @@ const Home = ({ cartCount = 0 }) => {
                     fontWeight: 600,
                   }}
                 >
-                  Ulasan toko hanya dapat ditulis setelah kamu memiliki minimal 1
-                  transaksi berstatus <strong>Selesai</strong> di MEUW Petshop.
+                  Ulasan toko hanya dapat ditulis setelah kamu memiliki minimal
+                  1 transaksi berstatus <strong>Selesai</strong> di MEUW
+                  Petshop.
                 </p>
               </div>
               <Link to="/riwayat" className="section-link">
@@ -1905,26 +2201,30 @@ const Home = ({ cartCount = 0 }) => {
                 <div
                   style={{
                     fontFamily: "'Baloo 2', cursive, sans-serif",
-                    fontSize: "1.18rem",
+                    fontSize: "1.15rem",
                     fontWeight: 800,
                   }}
                 >
-                  Terima kasih atas ulasanmu, {currentUserName}! 💖
+                  📌 Ulasanmu di-pin di posisi pertama, {currentUserName}! 💖
                 </div>
                 <p
                   style={{
-                    fontSize: "0.88rem",
+                    fontSize: "0.86rem",
                     color: "#665959",
                     fontWeight: 600,
                   }}
                 >
-                  Setiap akun hanya dapat mengirimkan 1 ulasan. Kamu bisa
-                  mengubah atau menghapus ulasanmu pada kartu di bawah ini.
+                  Kamu bisa langsung klik Edit atau Hapus pada kartu ulasanmu di
+                  paling kiri bawah ini.
                 </p>
               </div>
             </div>
           ) : (
-            <form className="review-form-box" onSubmit={handleSaveReview}>
+            <form
+              ref={reviewFormRef}
+              className="review-form-box"
+              onSubmit={handleSaveReview}
+            >
               <div
                 style={{
                   fontFamily: "'Baloo 2', cursive, sans-serif",
@@ -2007,27 +2307,27 @@ const Home = ({ cartCount = 0 }) => {
             </form>
           )}
 
-          {/* DAFTAR KARTU ULASAN DARI DATABASE */}
+          {/* DAFTAR KARTU ULASAN (HORIZONTAL SCROLL + AUTO PIN MILIK USER) */}
           {loadingReviews ? (
-            <div className="reviews-grid">
-              {[1, 2].map((n) => (
+            <div className="reviews-carousel">
+              {[1, 2, 3].map((n) => (
                 <div key={n} className="review-card skeleton-card">
                   <div
                     className="skeleton-box"
                     style={{
                       height: "42px",
-                      width: "55%",
+                      width: "65%",
                       marginBottom: "0.9rem",
                     }}
                   ></div>
                   <div
                     className="skeleton-box"
-                    style={{ height: "60px", width: "100%" }}
+                    style={{ height: "65px", width: "100%" }}
                   ></div>
                 </div>
               ))}
             </div>
-          ) : reviews.length === 0 ? (
+          ) : orderedReviews.length === 0 ? (
             <div className="empty-review-box">
               <div style={{ fontSize: "2.6rem", marginBottom: "0.5rem" }}>
                 💬
@@ -2048,39 +2348,45 @@ const Home = ({ cartCount = 0 }) => {
               </p>
             </div>
           ) : (
-            <div className="reviews-grid">
-              {reviews.map((rev) => {
-                const isOwner =
-                  resolvedUserId &&
-                  String(rev.user_id) === String(resolvedUserId);
+            <div ref={reviewCarouselRef} className="reviews-carousel">
+              {orderedReviews.map((rev) => {
+                const isOwner = isReviewOwnedByCurrentUser(rev);
+                const avatarSrc = getReviewAvatarSrc(rev);
+
                 return (
                   <div
                     key={rev.id_review}
-                    className={`review-card ${isOwner ? "own-review" : ""}`}
+                    className={`review-card ${isOwner ? "pinned-own-review" : ""}`}
                   >
                     <div>
+                      {isOwner && (
+                        <div className="pinned-ribbon">
+                          📌 Ulasanmu (Di-pin)
+                        </div>
+                      )}
+
                       <div className="review-card-top">
                         <div className="review-user-info">
                           <div className="review-avatar">
-                            {rev.nama_user.charAt(0).toUpperCase()}
+                            {avatarSrc ? (
+                              <img
+                                src={avatarSrc}
+                                alt={rev.nama_user}
+                                className="review-avatar-img"
+                                onError={() =>
+                                  setFailedAvatars((prev) => ({
+                                    ...prev,
+                                    [rev.id_review]: true,
+                                  }))
+                                }
+                              />
+                            ) : (
+                              rev.nama_user.charAt(0).toUpperCase()
+                            )}
                           </div>
                           <div>
                             <div className="review-user-name">
-                              {rev.nama_user}{" "}
-                              {isOwner && (
-                                <span
-                                  style={{
-                                    fontSize: "0.72rem",
-                                    background: "#B1E5E6",
-                                    color: "#225B5C",
-                                    padding: "2px 9px",
-                                    borderRadius: "12px",
-                                    marginLeft: "4px",
-                                  }}
-                                >
-                                  Ulasanmu
-                                </span>
-                              )}
+                              {rev.nama_user}
                             </div>
                             <div className="review-date">
                               {rev.tanggal} {rev.isEdited ? "(Diedit)" : ""}
@@ -2094,7 +2400,7 @@ const Home = ({ cartCount = 0 }) => {
                         </div>
                       </div>
 
-                      <p className="review-comment">{rev.komentar}</p>
+                      <p className="review-comment">“{rev.komentar}”</p>
                     </div>
 
                     {isOwner && (

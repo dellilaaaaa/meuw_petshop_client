@@ -612,71 +612,6 @@ const catalogStyles = `
 
   .page-num:hover:not(.active) { background-color: #B1E5E6; color: #333; transform: scale(1.1); }
 
-  .reviews-rayo-section {
-    border-top: 2px dashed #F7ADAD;
-    padding-top: 3rem;
-    margin-bottom: 4.5rem;
-    text-align: center;
-  }
-
-  .reviews-rayo-title {
-    font-family: 'Baloo 2', cursive, sans-serif;
-    font-size: 2.2rem;
-    color: #4A3E3E;
-    font-weight: 800;
-    margin-bottom: 2rem;
-  }
-
-  .reviews-slider-wrapper { max-width: 960px; margin: 0 auto; overflow: hidden; padding: 10px 0; }
-  .reviews-slider-track { display: flex; gap: 1.8rem; transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
-
-  .review-rayo-card {
-    background-color: #FFF;
-    border: 2px solid #F7ADAD;
-    border-radius: 30px 20px 32px 22px;
-    padding: 1.5rem;
-    min-width: 290px;
-    max-width: 290px;
-    text-align: left;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    flex-shrink: 0;
-    box-shadow: 0 8px 24px rgba(247, 173, 173, 0.12);
-    transition: transform 0.3s ease;
-  }
-
-  .review-rayo-card:hover { transform: translateY(-6px) rotate(-1deg); }
-  .review-rayo-header { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.9rem; }
-
-  .review-rayo-avatar {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background-color: #B1E5E6;
-    border: 2px solid #F7ADAD;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.3rem;
-    box-shadow: 0 4px 10px rgba(177, 229, 230, 0.4);
-  }
-
-  .review-rayo-user { font-family: 'Baloo 2', cursive, sans-serif; font-weight: 700; font-size: 1rem; color: #333; }
-  .review-rayo-stars { color: #FFB74D; font-size: 0.85rem; }
-
-  .review-rayo-comment {
-    font-size: 0.88rem;
-    color: #665959;
-    font-style: italic;
-    line-height: 1.5;
-    margin-bottom: 0.9rem;
-    font-family: 'Quicksand', sans-serif;
-    font-weight: 600;
-  }
-
-  .review-rayo-date { font-size: 0.75rem; color: #AAA; text-align: right; font-family: 'Quicksand', sans-serif; font-weight: 600; }
-
   /* --- FOOTER EXPLICIT ORGANIK --- */
   .footer-rayo-box {
     background-color: #F7ADAD;
@@ -866,7 +801,6 @@ const Catalog = ({ cartCount = 0, onAddToCart }) => {
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [searchTerm, setSearchTerm] = useState("");
   const [activePage, setActivePage] = useState(1);
-  const [currentReviewIndex, setCurrentReviewIndex] = useState(0);
 
   const [selectedProduct, setSelectedProduct] = useState(null);
 
@@ -874,49 +808,6 @@ const Catalog = ({ cartCount = 0, onAddToCart }) => {
   const [showToast, setShowToast] = useState(false);
 
   const itemsPerPage = 6;
-
-  const latestReviews = [
-    {
-      id_review: 1,
-      id_transaksi: 501,
-      nama_user: "Saraswati Putri",
-      avatar: "🐱",
-      rating: 5,
-      komentar:
-        "Hasil grooming anabul rapi & wangi banget! Anabulku biasa rewel tapi di sini anteng.",
-      tanggal_review: "2026-10-14 10:00:00",
-    },
-    {
-      id_review: 2,
-      id_transaksi: 502,
-      nama_user: "Amelia Zahra",
-      avatar: "🐶",
-      rating: 5,
-      komentar:
-        "Dry food Royal Canin pengirimannya super cepat! Expired date masih lama & dapet bonus.",
-      tanggal_review: "2026-10-11 15:30:00",
-    },
-    {
-      id_review: 3,
-      id_transaksi: 503,
-      nama_user: "Tiara Andini",
-      avatar: "🐰",
-      rating: 5,
-      komentar:
-        "Tempatnya bersih banget, staff-nya ramah & penyayang binatang. Next mau balik lagi!",
-      tanggal_review: "2026-10-09 09:15:00",
-    },
-    {
-      id_review: 4,
-      id_transaksi: 504,
-      nama_user: "Nabila Kanza",
-      avatar: "🐱",
-      rating: 5,
-      komentar:
-        "Suka banget sama vitamin bulunya, baru seminggu pake bulu kucingku langsung lebat!",
-      tanggal_review: "2026-10-02 18:20:00",
-    },
-  ];
 
   useEffect(() => {
     let hasCached = false;
@@ -980,16 +871,6 @@ const Catalog = ({ cartCount = 0, onAddToCart }) => {
       }
     }
   }, [location.state, products]);
-
-  useEffect(() => {
-    if (latestReviews.length <= 3) return;
-    const timer = setInterval(() => {
-      setCurrentReviewIndex((prev) =>
-        prev >= latestReviews.length - 3 ? 0 : prev + 1,
-      );
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [latestReviews.length]);
 
   const filteredProducts = products.filter((item) => {
     const query = searchTerm.trim().toLowerCase();
@@ -1298,39 +1179,6 @@ const Catalog = ({ cartCount = 0, onAddToCart }) => {
             ))}
           </div>
         )}
-
-        <section className="reviews-rayo-section">
-          <h2 className="reviews-rayo-title">Latest Reviews 🌟</h2>
-
-          <div className="reviews-slider-wrapper">
-            <div
-              className="reviews-slider-track"
-              style={{
-                transform: `translateX(-${currentReviewIndex * 314}px)`,
-              }}
-            >
-              {latestReviews.map((rev) => (
-                <div key={rev.id_review} className="review-rayo-card">
-                  <div>
-                    <div className="review-rayo-header">
-                      <div className="review-rayo-avatar">{rev.avatar}</div>
-                      <div>
-                        <div className="review-rayo-user">{rev.nama_user}</div>
-                        <div className="review-rayo-stars">
-                          {"⭐".repeat(rev.rating)} ({rev.rating}/5)
-                        </div>
-                      </div>
-                    </div>
-                    <p className="review-rayo-comment">"{rev.komentar}"</p>
-                  </div>
-                  <div className="review-rayo-date">
-                    {rev.tanggal_review.split(" ")[0]}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
 
         <footer className="footer-rayo-box">
           <div className="footer-grid">
